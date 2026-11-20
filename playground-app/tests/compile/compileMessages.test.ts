@@ -2,10 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   parseCompileRequest,
   parseCompileResponse,
-} from "../src/lib/compile/compileMessages";
-import { parseRunRequest, parseRunResponse } from "../src/lib/runtime/runMessages";
+} from "../../src/lib/compile/compileMessages";
 
-describe("worker message protocol", () => {
+describe("compileMessages", () => {
   it("accepts a valid compile request/response", () => {
     const req = parseCompileRequest({
       type: "compile",
@@ -34,31 +33,5 @@ describe("worker message protocol", () => {
     expect(parseCompileRequest({ type: "compile", id: 1 })).toBeNull();
     expect(parseCompileResponse({ type: "result", id: 1, ok: true })).toBeNull();
     expect(parseCompileResponse({ type: "result", id: "1", ok: true })).toBeNull();
-  });
-
-  it("accepts a valid run request/response", () => {
-    const req = parseRunRequest({
-      type: "run",
-      id: 2,
-      wasm: new ArrayBuffer(4),
-    });
-    expect(req).toBeTruthy();
-    expect(req!.id).toBe(2);
-
-    const res = parseRunResponse({
-      type: "result",
-      id: 2,
-      ok: false,
-      exitCode: 1,
-      stdout: "",
-      stderr: "trap",
-    });
-    expect(res).toBeTruthy();
-    expect(res!.exitCode).toBe(1);
-  });
-
-  it("rejects malformed run messages", () => {
-    expect(parseRunRequest({ type: "run", id: 1, wasm: new Uint8Array(1) })).toBeNull();
-    expect(parseRunResponse({ type: "result", id: 1 })).toBeNull();
   });
 });

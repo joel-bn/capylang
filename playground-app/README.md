@@ -38,17 +38,24 @@ python -m http.server 8765
 
 | Path | Role |
 |---|---|
-| `src/App.svelte` | Layout, Run flow |
-| `src/lib/Editor.svelte` | CodeMirror 6 + Capylang StreamLanguage |
-| `src/lib/editor/capylangLanguage.ts` | Capylang highlighting (keywords from lexer grammar) |
-| `src/lib/Console.svelte` | output (Stdout / Compiler / Runtime sections) |
-| `src/lib/sample.capy.ts` | Default hello sample |
-| `src/lib/compile/` | Worker + MemoryFS + compiler |
+| `src/App.svelte` | Header actions + Run/Stop/Share orchestration |
+| `src/lib/ui/` | Editor, Console, Workspace, ExamplesMenu, clipboard |
+| `src/lib/editor/` | Capylang CodeMirror StreamLanguage |
+| `src/lib/compile/` | Worker + MemoryFS + `capylang.wasm` host |
 | `src/lib/runtime/` | WASI CLI run, trap formatting, name-section lookup |
+| `src/lib/share/` | URL-hash encode/decode + share action |
+| `src/lib/runSession.ts` | Compile/run/cancel -> output snapshot mapping |
+| `src/lib/errors.ts` | Abort detection + caught-error formatting |
+| `src/lib/examples.ts` | Example menu sources (`../examples/*.capy`) |
+| `src/lib/sample.capy.ts` | Default hello sample |
 | `src/lib/wasiHelpers.ts` | Shared WASI import binding / exit-code extract |
-| `tests/` | Node tests |
+| `tests/` | Vitest suite |
 | `spike/` | Early compile spike |
 | `public/capylang.wasm` | Compiler asset (gitignored) |
+
+## Sharing
+
+**Share** writes the current source into the URL fragment as `#code=` (deflate-raw + base64url) and copies the link. Opening a shared URL loads source only.
 
 ## GitHub Pages
 
@@ -64,4 +71,3 @@ Local production build with the same base (repo name `wipro` example):
 VITE_BASE=/wipro/playground/ npm run build
 npm run preview
 ```
-

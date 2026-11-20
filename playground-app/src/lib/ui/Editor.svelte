@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from "svelte";
   import { EditorView, basicSetup } from "codemirror";
   import { EditorState } from "@codemirror/state";
-  import { capylang } from "./editor/capylangLanguage";
+  import { capylang } from "../editor/capylangLanguage";
 
   let {
     value = $bindable(""),

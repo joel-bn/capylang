@@ -1,17 +1,26 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Editor from "./lib/Editor.svelte";
-  import Console from "./lib/Console.svelte";
+  import ExamplesMenu from "./lib/ui/ExamplesMenu.svelte";
+  import Workspace from "./lib/ui/Workspace.svelte";
   import { SAMPLE_CAPY } from "./lib/sample.capy";
   import { PLAYGROUND_EXAMPLES, type PlaygroundExample } from "./lib/examples";
   import { compileSource, cancelCompile } from "./lib/compile/compileClient";
   import { runWasmAsync, cancelRun } from "./lib/runtime/runClient";
-
-  type Phase = "idle" | "compile" | "run";
-
-  const OUTPUT_MIN = 15;
-  const OUTPUT_MAX = 70;
-  const SIDE_BY_SIDE_MQ = "(min-width: 1200px)";
+  import { decodeShareHash } from "./lib/share/shareHash";
+  import { shareSourceLink } from "./lib/share/shareAction";
+  import { isAbort } from "./lib/errors";
+  import {
+    COMPILING_OUTPUT,
+    EMPTY_OUTPUT,
+    formatStatusText,
+    outputAfterRun,
+    outputFromCancel,
+    outputFromCaught,
+    outputFromCompileFailure,
+    outputFromCompileOk,
+    type OutputSnapshot,
+    type SessionPhase,
+  } from "./lib/runSession";
 
   let source = $state(SAMPLE_CAPY);
   let stdoutLog = $state("");
@@ -21,137 +30,67 @@
   let runtimeStatus = $state("");
   let busy = $state(false);
   let busyLabel = $state("Run");
-  let phase = $state<Phase>("idle");
+  let phase = $state<SessionPhase>("idle");
   let outputOpen = $state(true);
-  let outputSharePercent = $state(32);
-  let sideBySide = $state(false);
-  let workspaceEl: HTMLDivElement | undefined = $state();
-  let resizing = $state(false);
   let examplesOpen = $state(false);
-  let exampleMenuEl: HTMLDivElement | undefined = $state();
+  let shareBusy = $state(false);
+  let shareLabel = $state("Share");
 
   onMount(() => {
-    const mq = window.matchMedia(SIDE_BY_SIDE_MQ);
-    const sync = () => {
-      sideBySide = mq.matches;
-    };
-    sync();
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
+    void (async () => {
+      const shared = await decodeShareHash(window.location.hash);
+      if (shared != null) {
+        source = shared;
+      }
+    })();
   });
 
-  $effect(() => {
-    if (!examplesOpen) return;
-    function onPointerDown(event: PointerEvent) {
-      if (exampleMenuEl && !exampleMenuEl.contains(event.target as Node)) {
-        examplesOpen = false;
-      }
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        examplesOpen = false;
-      }
-    }
-    window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
+  function applyOutput(next: OutputSnapshot) {
+    stdoutLog = next.stdoutLog;
+    compilerLog = next.compilerLog;
+    runtimeLog = next.runtimeLog;
+    compileStatus = next.compileStatus;
+    runtimeStatus = next.runtimeStatus;
+  }
+
+  function currentOutput(): OutputSnapshot {
+    return {
+      stdoutLog,
+      compilerLog,
+      runtimeLog,
+      compileStatus,
+      runtimeStatus,
     };
-  });
-
-  function isAbort(err: unknown) {
-    return err instanceof DOMException
-      ? err.name === "AbortError"
-      : typeof err === "object" &&
-          err !== null &&
-          "name" in err &&
-          (err as { name?: string }).name === "AbortError";
   }
 
-  function formatCaught(err: unknown): string {
-    const e = err as { name?: string; message?: string };
-    const name = e?.name || "Error";
-    const message = (e?.message || String(err)).trim() || name;
-    return `[${name}] ${message}`;
-  }
-
-  function clearOutput() {
-    stdoutLog = "";
-    compilerLog = "";
-    runtimeLog = "";
-    compileStatus = "";
-    runtimeStatus = "";
-  }
-
-  const statusText = $derived(
-    [
-      compileStatus ? `compile: ${compileStatus}` : "",
-      runtimeStatus ? `runtime: ${runtimeStatus}` : "",
-    ]
-      .filter(Boolean)
-      .join("\n"),
-  );
+  const statusText = $derived(formatStatusText(compileStatus, runtimeStatus));
 
   const activeExampleId = $derived(
     PLAYGROUND_EXAMPLES.find((example) => example.source === source)?.id ?? "",
   );
 
-  function toggleExamplesMenu() {
-    if (busy) return;
-    examplesOpen = !examplesOpen;
-  }
-
   function selectExample(example: PlaygroundExample) {
     if (busy) return;
     source = example.source;
+    applyOutput(EMPTY_OUTPUT);
+  }
+
+  async function onShare() {
+    if (shareBusy) return;
     examplesOpen = false;
-    clearOutput();
-  }
-
-  function closeOutput() {
-    outputOpen = false;
-  }
-
-  function openOutput() {
-    outputOpen = true;
-  }
-
-  function clampoutputSharePercent(value: number) {
-    return Math.min(OUTPUT_MAX, Math.max(OUTPUT_MIN, value));
-  }
-
-  function onResizePointerDown(event: PointerEvent) {
-    if (!workspaceEl || event.button !== 0) return;
-    event.preventDefault();
-    const handle = event.currentTarget as HTMLElement;
-    handle.setPointerCapture(event.pointerId);
-    resizing = true;
-
-    const startPos = sideBySide ? event.clientX : event.clientY;
-    const startPct = outputSharePercent;
-    const total = sideBySide
-      ? workspaceEl.getBoundingClientRect().width
-      : workspaceEl.getBoundingClientRect().height;
-
-    function onMove(ev: PointerEvent) {
-      if (total <= 0) return;
-      const pos = sideBySide ? ev.clientX : ev.clientY;
-      // Dragging the divider toward the editor grows output.
-      outputSharePercent = clampoutputSharePercent(startPct + ((startPos - pos) / total) * 100);
+    shareBusy = true;
+    shareLabel = "Sharing…";
+    try {
+      const result = await shareSourceLink(source);
+      shareLabel = result.label;
+    } catch {
+      shareLabel = "Share failed";
+    } finally {
+      shareBusy = false;
+      window.setTimeout(() => {
+        if (!shareBusy) shareLabel = "Share";
+      }, 2000);
     }
-
-    function onUp(ev: PointerEvent) {
-      handle.releasePointerCapture(ev.pointerId);
-      handle.removeEventListener("pointermove", onMove);
-      handle.removeEventListener("pointerup", onUp);
-      handle.removeEventListener("pointercancel", onUp);
-      resizing = false;
-    }
-
-    handle.addEventListener("pointermove", onMove);
-    handle.addEventListener("pointerup", onUp);
-    handle.addEventListener("pointercancel", onUp);
   }
 
   function onStop() {
@@ -163,16 +102,7 @@
     busyLabel = "Run";
     phase = "idle";
     outputOpen = true;
-    if (stoppedPhase === "compile" || compilerLog.startsWith("Compiling")) {
-      compileStatus = "cancelled";
-      runtimeStatus = "";
-      compilerLog = "(cancelled)";
-      runtimeLog = "";
-      stdoutLog = "";
-    } else {
-      runtimeStatus = "cancelled";
-      runtimeLog = runtimeLog || "(cancelled)";
-    }
+    applyOutput(outputFromCancel(stoppedPhase, currentOutput()));
   }
 
   async function onRun() {
@@ -182,64 +112,31 @@
     busyLabel = "Compiling...";
     phase = "compile";
     outputOpen = true;
-    clearOutput();
-    compileStatus = "…";
-    compilerLog = "Compiling…\n(first run loads capylang.wasm, may take a few seconds)";
+    applyOutput(COMPILING_OUTPUT);
+
+    let compileSnap = COMPILING_OUTPUT;
 
     try {
       const result = await compileSource(source);
       if (!busy) return;
 
       if (!(result.ok && result.wasm)) {
-        const bits = [
-          result.stderr.trim() || "(no compiler stderr)",
-          result.stdout.trim() ? `stdout:\n${result.stdout.trim()}` : "",
-        ].filter(Boolean);
-        compilerLog = bits.join("\n\n");
-        stdoutLog = "";
-        runtimeLog = "";
-        compileStatus = `failed (exit ${result.exitCode}, ${result.ms} ms)`;
-        runtimeStatus = "skipped";
+        applyOutput(outputFromCompileFailure(result));
         return;
       }
 
-      compileStatus = `OK (${result.ms} ms)`;
-      compilerLog = result.stderr.trim();
+      compileSnap = outputFromCompileOk(result);
+      applyOutput(compileSnap);
       busyLabel = "Running...";
       phase = "run";
-      runtimeStatus = "…";
-      runtimeLog = "";
 
       const run = await runWasmAsync(result.wasm);
       if (!busy) return;
 
-      const out = run.stdout.trimEnd();
-      const err = run.stderr.trim();
-
-      if (run.ok) {
-        stdoutLog = out.length > 0 ? out : "(no output)";
-        runtimeLog = "";
-        runtimeStatus = `OK (exit ${run.exitCode})`;
-      } else {
-        stdoutLog = out;
-        runtimeLog = err || `exit ${run.exitCode}`;
-        runtimeStatus = err.includes("trap:")
-          ? "trap"
-          : `failed (exit ${run.exitCode})`;
-      }
+      applyOutput(outputAfterRun(compileSnap, run));
     } catch (err) {
       if (isAbort(err) || !busy) return;
-      const text = formatCaught(err);
-      if (phase === "compile") {
-        compilerLog = text;
-        stdoutLog = "";
-        runtimeLog = "";
-        compileStatus = "error";
-        runtimeStatus = "skipped";
-      } else {
-        runtimeLog = text;
-        runtimeStatus = "error";
-      }
+      applyOutput(outputFromCaught(err, phase, currentOutput()));
     } finally {
       if (busy) {
         busy = false;
@@ -260,76 +157,38 @@
       <button type="button" class="stop" onclick={onStop} disabled={!busy}>
         Stop
       </button>
-      <div class="example-menu" bind:this={exampleMenuEl}>
-        <button
-          type="button"
-          class="examples-btn"
-          aria-haspopup="menu"
-          aria-expanded={examplesOpen}
-          onclick={toggleExamplesMenu}
-          disabled={busy}
-        >
-          Examples <span class="caret" aria-hidden="true">▾</span>
-        </button>
-        {#if examplesOpen}
-          <div class="example-dropdown" role="menu" aria-label="Examples">
-            {#each PLAYGROUND_EXAMPLES as example (example.id)}
-              <button
-                type="button"
-                class="example-item"
-                class:active={activeExampleId === example.id}
-                role="menuitemradio"
-                aria-checked={activeExampleId === example.id}
-                onclick={() => selectExample(example)}
-              >
-                {example.label}
-              </button>
-            {/each}
-          </div>
-        {/if}
-      </div>
+      <button
+        type="button"
+        class="share"
+        onclick={onShare}
+        disabled={shareBusy}
+        title="Copy a link with the current source in the URL hash"
+      >
+        {shareLabel}
+      </button>
+      <ExamplesMenu
+        bind:open={examplesOpen}
+        disabled={busy}
+        activeId={activeExampleId}
+        onSelect={selectExample}
+      />
       {#if !outputOpen}
-        <button type="button" class="show-output" onclick={openOutput}>
+        <button type="button" class="show-output" onclick={() => (outputOpen = true)}>
           Show Output
         </button>
       {/if}
     </div>
   </header>
 
-  <div
-    class="workspace"
-    class:output-open={outputOpen}
-    class:side-by-side={sideBySide && outputOpen}
-    class:resizing
-    bind:this={workspaceEl}
-    style="--output-pct: {outputSharePercent}%"
-  >
-    <section class="editor-pane" aria-label="Editor">
-      <Editor bind:value={source} />
-    </section>
-
-    {#if outputOpen}
-      <div
-        class="resize-handle"
-        role="separator"
-        aria-orientation={sideBySide ? "vertical" : "horizontal"}
-        aria-label="Resize output"
-        aria-valuemin={OUTPUT_MIN}
-        aria-valuemax={OUTPUT_MAX}
-        aria-valuenow={Math.round(outputSharePercent)}
-        onpointerdown={onResizePointerDown}
-      ></div>
-      <section class="output-pane" aria-label="Output">
-        <Console
-          status={statusText}
-          stdout={stdoutLog}
-          compiler={compilerLog}
-          runtime={runtimeLog}
-          onClose={closeOutput}
-        />
-      </section>
-    {/if}
-  </div>
+  <Workspace
+    bind:source
+    {outputOpen}
+    status={statusText}
+    stdout={stdoutLog}
+    compiler={compilerLog}
+    runtime={runtimeLog}
+    onClose={() => (outputOpen = false)}
+  />
 </main>
 
 <style>
@@ -398,7 +257,7 @@
   }
 
   button.stop,
-  button.examples-btn,
+  button.share,
   button.show-output {
     background: #fff;
     color: #222;
@@ -406,115 +265,12 @@
   }
 
   button.stop:hover:not(:disabled),
-  button.examples-btn:hover:not(:disabled),
+  button.share:hover:not(:disabled),
   button.show-output:hover:not(:disabled) {
     background: #eee;
   }
 
-  .example-menu {
-    position: relative;
-  }
-
-  .examples-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-  }
-
-  .caret {
-    font-size: 0.75em;
-    line-height: 1;
-  }
-
-  .example-dropdown {
-    position: absolute;
-    top: calc(100% + 4px);
-    left: 0;
-    z-index: 20;
-    min-width: 12.5rem;
-    padding: 0.25rem;
-    border: 1px solid #d4d4d8;
-    border-radius: 6px;
-    background: #fff;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
-    display: flex;
-    flex-direction: column;
-    gap: 0.125rem;
-  }
-
-  button.example-item {
-    width: 100%;
-    text-align: left;
-    padding: 0.4rem 0.65rem;
-    border: none;
-    border-radius: 4px;
-    background: transparent;
-    color: #1a1a1a;
-  }
-
-  button.example-item:hover:not(:disabled) {
-    background: #f4f4f5;
-  }
-
-  button.example-item.active {
-    background: #e4e4e7;
-    font-weight: 600;
-  }
-
   .show-output {
     margin-left: auto;
-  }
-
-  .workspace {
-    flex: 1;
-    min-height: 0;
-    display: grid;
-    grid-template-columns: 1fr;
-    grid-template-rows: 1fr;
-  }
-
-  .workspace.output-open {
-    grid-template-rows: 1fr 6px minmax(6rem, var(--output-pct, 32%));
-  }
-
-  .workspace.output-open.side-by-side {
-    grid-template-columns: 1fr 6px minmax(14rem, var(--output-pct, 32%));
-    grid-template-rows: 1fr;
-  }
-
-  .workspace.resizing {
-    user-select: none;
-    cursor: inherit;
-  }
-
-  .editor-pane {
-    min-width: 0;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  .resize-handle {
-    touch-action: none;
-    background: #d4d4d8;
-    transition: background 0.12s ease;
-  }
-
-  .workspace.output-open:not(.side-by-side) .resize-handle {
-    cursor: row-resize;
-  }
-
-  .workspace.output-open.side-by-side .resize-handle {
-    cursor: col-resize;
-  }
-
-  .resize-handle:hover,
-  .workspace.resizing .resize-handle {
-    background: #a1a1aa;
-  }
-
-  .output-pane {
-    min-width: 0;
-    min-height: 0;
-    overflow: hidden;
   }
 </style>

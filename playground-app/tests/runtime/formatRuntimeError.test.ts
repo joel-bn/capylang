@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatRuntimeError,
   parseWasmStackFrames,
-} from "../src/lib/runtime/formatRuntimeError";
+} from "../../src/lib/runtime/formatRuntimeError";
 
 describe("formatRuntimeError", () => {
   it("formats Chrome/V8 RuntimeError like wasmtime", () => {

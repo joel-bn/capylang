@@ -2,11 +2,11 @@ import { readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { compileCapylang } from "../src/lib/compile/compileCapylang";
-import { parseWasmFunctionNames } from "../src/lib/runtime/wasmNames";
-import { runWasm } from "../src/lib/runtime/runWasm";
+import { compileCapylang } from "../../src/lib/compile/compileCapylang";
+import { parseWasmFunctionNames } from "../../src/lib/runtime/wasmNames";
+import { runWasm } from "../../src/lib/runtime/runWasm";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const wasmPath = join(root, "public", "capylang.wasm");
 const crashPath = join(root, "..", "examples", "crash.capy");
 

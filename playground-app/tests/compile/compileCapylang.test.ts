@@ -2,9 +2,9 @@ import { readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { compileCapylang } from "../src/lib/compile/compileCapylang";
+import { compileCapylang } from "../../src/lib/compile/compileCapylang";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const wasmPath = join(root, "public", "capylang.wasm");
 
 const OK_SOURCE = `import wasi_snapshot_preview1::proc_exit(exit_code: u32) as proc_exit;

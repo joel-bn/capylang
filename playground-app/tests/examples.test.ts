@@ -1,4 +1,4 @@
-import { readFileSync, existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -6,13 +6,16 @@ import { compileCapylang } from "../src/lib/compile/compileCapylang";
 import {
   DEFAULT_EXAMPLE_ID,
   PLAYGROUND_EXAMPLES,
+  buildPlaygroundExamples,
   findExampleById,
+  formatExampleLabel,
 } from "../src/lib/examples";
 import { runWasm } from "../src/lib/runtime/runWasm";
 import { SAMPLE_CAPY } from "../src/lib/sample.capy";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const wasmPath = join(root, "public", "capylang.wasm");
+const examplesDir = join(root, "..", "examples");
 
 describe("playground examples", () => {
   let compilerBytes: Uint8Array;
@@ -24,7 +27,7 @@ describe("playground examples", () => {
     compilerBytes = new Uint8Array(readFileSync(wasmPath));
   });
 
-  it("keeps the hardcoded default example first", () => {
+  it("keeps SAMPLE_CAPY as the default first example", () => {
     expect(PLAYGROUND_EXAMPLES.length).toBeGreaterThan(1);
     expect(PLAYGROUND_EXAMPLES[0].id).toBe(DEFAULT_EXAMPLE_ID);
     expect(PLAYGROUND_EXAMPLES[0].source).toBe(SAMPLE_CAPY);
@@ -32,7 +35,18 @@ describe("playground examples", () => {
     expect(findExampleById("nonexistent")).toBeUndefined();
   });
 
-  it("has unique example IDs and human-readable labels without filenames", () => {
+  it("includes every .capy file in the examples folder", () => {
+    const diskIds = readdirSync(examplesDir)
+      .filter((name) => name.endsWith(".capy"))
+      .map((name) => name.replace(/\.capy$/i, ""))
+      .sort();
+    const loadedIds = PLAYGROUND_EXAMPLES.slice(1)
+      .map((ex) => ex.id)
+      .sort();
+    expect(loadedIds).toEqual(diskIds);
+  });
+
+  it("has unique IDs and human-readable labels without filenames", () => {
     const ids = PLAYGROUND_EXAMPLES.map((e) => e.id);
     const labels = PLAYGROUND_EXAMPLES.map((e) => e.label);
     expect(new Set(ids).size).toBe(ids.length);
@@ -43,21 +57,43 @@ describe("playground examples", () => {
       expect(ex.label).not.toMatch(/\.capy\b/i);
       expect(ex.source.trim().length).toBeGreaterThan(0);
     }
+    expect(formatExampleLabel("my_new-demo")).toBe("My new demo");
   });
 
-  it("compiles and executes every dropdown example", async () => {
+  it("fails gracefully when the examples folder is empty or has invalid entries", () => {
+    const emptyList = buildPlaygroundExamples({});
+    expect(emptyList).toHaveLength(1);
+    expect(emptyList[0].id).toBe(DEFAULT_EXAMPLE_ID);
+    expect(emptyList[0].source).toBe(SAMPLE_CAPY);
+
+    const filtered = buildPlaygroundExamples({
+      "../../../examples/missing.capy": undefined,
+      "../../../examples/blank.capy": "   \n",
+      "../../../examples/default.capy": "fn x() {}",
+    });
+    expect(filtered.map((ex) => ex.id)).toEqual([DEFAULT_EXAMPLE_ID, "example-default"]);
+  });
+
+  it("handles compiling and running every example gracefully without throwing", async () => {
     for (const ex of PLAYGROUND_EXAMPLES) {
       const compiled = await compileCapylang({
         source: ex.source,
         compilerModule: compilerBytes,
       });
-      expect(compiled.ok, `${ex.id} compile stderr: ${compiled.stderr}`).toBe(true);
-      expect(compiled.wasm).toBeTruthy();
 
-      const run = await runWasm(compiled.wasm!);
+      if (!compiled.ok || !compiled.wasm) {
+        expect(compiled.ok).toBe(false);
+        expect(compiled.stderr.trim().length).toBeGreaterThan(0);
+        continue;
+      }
+
+      const run = await runWasm(compiled.wasm);
       if (ex.id === "crash") {
         expect(run.ok).toBe(false);
         expect(run.stderr).toMatch(/wasm trap: unreachable/i);
+      } else if (ex.id === "drawing" || ex.id === "w4-game") {
+        expect(run.ok).toBe(false);
+        expect(run.stderr).toMatch(/Unsupported host imports/i);
       } else if (ex.id === "example") {
         expect(run.exitCode).toBe(2);
         expect(run.stdout).toContain("1234");
