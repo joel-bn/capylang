@@ -3,6 +3,7 @@
   import Editor from "./lib/Editor.svelte";
   import Console from "./lib/Console.svelte";
   import { SAMPLE_CAPY } from "./lib/sample.capy";
+  import { PLAYGROUND_EXAMPLES, type PlaygroundExample } from "./lib/examples";
   import { compileSource, cancelCompile } from "./lib/compile/compileClient";
   import { runWasmAsync, cancelRun } from "./lib/runtime/runClient";
 
@@ -26,6 +27,8 @@
   let sideBySide = $state(false);
   let workspaceEl: HTMLDivElement | undefined = $state();
   let resizing = $state(false);
+  let examplesOpen = $state(false);
+  let exampleMenuEl: HTMLDivElement | undefined = $state();
 
   onMount(() => {
     const mq = window.matchMedia(SIDE_BY_SIDE_MQ);
@@ -35,6 +38,26 @@
     sync();
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
+  });
+
+  $effect(() => {
+    if (!examplesOpen) return;
+    function onPointerDown(event: PointerEvent) {
+      if (exampleMenuEl && !exampleMenuEl.contains(event.target as Node)) {
+        examplesOpen = false;
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        examplesOpen = false;
+      }
+    }
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   });
 
   function isAbort(err: unknown) {
@@ -69,6 +92,22 @@
       .filter(Boolean)
       .join("\n"),
   );
+
+  const activeExampleId = $derived(
+    PLAYGROUND_EXAMPLES.find((example) => example.source === source)?.id ?? "",
+  );
+
+  function toggleExamplesMenu() {
+    if (busy) return;
+    examplesOpen = !examplesOpen;
+  }
+
+  function selectExample(example: PlaygroundExample) {
+    if (busy) return;
+    source = example.source;
+    examplesOpen = false;
+    clearOutput();
+  }
 
   function closeOutput() {
     outputOpen = false;
@@ -138,6 +177,7 @@
 
   async function onRun() {
     if (busy) return;
+    examplesOpen = false;
     busy = true;
     busyLabel = "Compiling...";
     phase = "compile";
@@ -220,6 +260,34 @@
       <button type="button" class="stop" onclick={onStop} disabled={!busy}>
         Stop
       </button>
+      <div class="example-menu" bind:this={exampleMenuEl}>
+        <button
+          type="button"
+          class="examples-btn"
+          aria-haspopup="menu"
+          aria-expanded={examplesOpen}
+          onclick={toggleExamplesMenu}
+          disabled={busy}
+        >
+          Examples <span class="caret" aria-hidden="true">▾</span>
+        </button>
+        {#if examplesOpen}
+          <div class="example-dropdown" role="menu" aria-label="Examples">
+            {#each PLAYGROUND_EXAMPLES as example (example.id)}
+              <button
+                type="button"
+                class="example-item"
+                class:active={activeExampleId === example.id}
+                role="menuitemradio"
+                aria-checked={activeExampleId === example.id}
+                onclick={() => selectExample(example)}
+              >
+                {example.label}
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
       {#if !outputOpen}
         <button type="button" class="show-output" onclick={openOutput}>
           Show Output
@@ -330,6 +398,7 @@
   }
 
   button.stop,
+  button.examples-btn,
   button.show-output {
     background: #fff;
     color: #222;
@@ -337,8 +406,59 @@
   }
 
   button.stop:hover:not(:disabled),
+  button.examples-btn:hover:not(:disabled),
   button.show-output:hover:not(:disabled) {
     background: #eee;
+  }
+
+  .example-menu {
+    position: relative;
+  }
+
+  .examples-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .caret {
+    font-size: 0.75em;
+    line-height: 1;
+  }
+
+  .example-dropdown {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 20;
+    min-width: 12.5rem;
+    padding: 0.25rem;
+    border: 1px solid #d4d4d8;
+    border-radius: 6px;
+    background: #fff;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+
+  button.example-item {
+    width: 100%;
+    text-align: left;
+    padding: 0.4rem 0.65rem;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: #1a1a1a;
+  }
+
+  button.example-item:hover:not(:disabled) {
+    background: #f4f4f5;
+  }
+
+  button.example-item.active {
+    background: #e4e4e7;
+    font-weight: 600;
   }
 
   .show-output {

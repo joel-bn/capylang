@@ -27,13 +27,25 @@
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             const next = update.state.doc.toString();
-            value = next;
-            onChange?.(next);
+            if (next !== value) {
+              value = next;
+              onChange?.(next);
+            }
           }
         }),
       ],
     });
     view = new EditorView({ state, parent: host });
+  });
+
+  $effect(() => {
+    const next = value;
+    if (!view) return;
+    if (next !== view.state.doc.toString()) {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: next },
+      });
+    }
   });
 
   onDestroy(() => {
