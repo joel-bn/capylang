@@ -8,7 +8,6 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "spike": "node spike/node_spike.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "probe": "vite-node tests/probe_examples.ts"

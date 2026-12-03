@@ -50,6 +50,7 @@ export async function runWasm(
     }
     instance = await WebAssembly.instantiate(mod, importObject);
   } catch (err) {
+    console.error("[runWasm] instantiate error (raw)", err);
     stderr += (stderr ? "\n" : "") + formatRuntimeError(err, bytes);
     return { ok: false, exitCode: 1, stdout, stderr };
   }
@@ -78,6 +79,7 @@ export async function runWasm(
     if (code !== null) {
       exitCode = code;
     } else {
+      console.error("[runWasm] RuntimeError (raw)", err);
       stderr += (stderr ? "\n" : "") + formatRuntimeError(err, bytes);
       return { ok: false, exitCode: 1, stdout, stderr };
     }

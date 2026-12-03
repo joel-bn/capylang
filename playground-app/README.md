@@ -20,20 +20,6 @@ npm run check
 npm run probe    # scan ../examples/*.capy
 ```
 
-For the Phase 0 compile spike (headless):
-
-```bash
-# ensure public/capylang.wasm exists (copy from ../build/capylang.wasm)
-npm run spike
-```
-
-Browser spike UI (static server from repo root):
-
-```bash
-python -m http.server 8765
-# http://localhost:8765/playground-app/spike/
-```
-
 ## Layout
 
 | Path | Role |
@@ -50,7 +36,6 @@ python -m http.server 8765
 | `src/lib/sample.capy.ts` | Default hello sample |
 | `src/lib/wasiHelpers.ts` | Shared WASI import binding / exit-code extract |
 | `tests/` | Vitest suite |
-| `spike/` | Early compile spike |
 | `public/capylang.wasm` | Compiler asset (gitignored) |
 
 ## Sharing

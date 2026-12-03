@@ -120,6 +120,15 @@
       const result = await compileSource(source);
       if (!busy) return;
 
+      console.log("[compile]", {
+        ok: result.ok,
+        exitCode: result.exitCode,
+        ms: result.ms,
+        stdout: result.stdout,
+        stderr: result.stderr,
+        wasmBytes: result.wasm?.byteLength ?? null,
+      });
+
       if (!(result.ok && result.wasm)) {
         applyOutput(outputFromCompileFailure(result));
         return;
@@ -133,9 +142,17 @@
       const run = await runWasmAsync(result.wasm);
       if (!busy) return;
 
+      console.log("[run]", {
+        ok: run.ok,
+        exitCode: run.exitCode,
+        stdout: run.stdout,
+        stderr: run.stderr,
+      });
+
       applyOutput(outputAfterRun(compileSnap, run));
     } catch (err) {
       if (isAbort(err) || !busy) return;
+      console.log("[compile/run error]", err);
       applyOutput(outputFromCaught(err, phase, currentOutput()));
     } finally {
       if (busy) {

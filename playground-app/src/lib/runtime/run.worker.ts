@@ -26,6 +26,7 @@ workerSelf.onmessage = async (event: MessageEvent) => {
     };
     workerSelf.postMessage(response);
   } catch (err) {
+    console.error("[run.worker] uncaught (raw)", err);
     const response: RunResponse = {
       type: "result",
       id,
